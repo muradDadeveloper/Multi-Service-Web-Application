@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Todo List App</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>✓ Todo List</h1>
+            <p>Stay organized and productive</p>
+        </div>
+
+        <div class="hit-counter">
+            <span class="hit-counter-label">Website Visits</span>
+            <span class="hit-counter-value" id="hitCount">0</span>
+        </div>
+
+        <div class="card">
+            <div class="stats">
+                <div class="stat-box">
+                    <span class="stat-number" id="totalCount">0</span>
+                    <span class="stat-label">Total Tasks</span>
+                </div>
+                <div class="stat-box">
+                    <span class="stat-number" id="completedCount">0</span>
+                    <span class="stat-label">Completed</span>
+                </div>
+                <div class="stat-box">
+                    <span class="stat-number" id="pendingCount">0</span>
+                    <span class="stat-label">Pending</span>
+                </div>
+            </div>
+
+            <div class="input-section">
+                <input type="text" id="todoInput" placeholder="Add a new task..." />
+                <button onclick="openModal()">Add Task</button>
+            </div>
+
+            <div id="formModal" style="display: none;">
+                <textarea id="todoDescription" placeholder="Add description (optional)..."></textarea>
+                <div class="input-row">
+                    <select id="todoPriority">
+                        <option value="low">Low Priority</option>
+                        <option value="medium" selected>Medium Priority</option>
+                        <option value="high">High Priority</option>
+                    </select>
+                </div>
+                <div class="button-group">
+                    <button onclick="addTodo()" style="flex: 1;">Create Todo</button>
+                    <button onclick="closeModal()" style="flex: 1; background: linear-gradient(135deg, #999 0%, #666 100%);">Cancel</button>
+                </div>
+            </div>
+
+            <div class="todos-list" id="todosList"></div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = '/api/todos';
+        const HIT_COUNT_URL = '/api/hit-count';
+
+        function openModal() {
+            const title = document.getElementById('todoInput').value.trim();
+            if (!title) {
+                alert('Please enter a task title');
+                return;
+            }
+            document.getElementById('formModal').style.display = 'block';
+        }
+
+        function closeModal() {
+            document.getElementById('formModal').style.display = 'none';
+            document.getElementById('todoInput').value = '';
+            document.getElementById('todoDescription').value = '';
+            document.getElementById('todoPriority').value = 'medium';
+        }
+
+        async function addTodo() {
+            const title = document.getElementById('todoInput').value.trim();
+            const description = document.getElementById('todoDescription').value.trim();
+            const priority = document.getElementById('todoPriority').value;
+
+            if (!title) {
+                alert('Please enter a task title');
+                return;
+            }
+
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        title,
+                        description,
+                        priority
+                    })
+                });
+
+                if (response.ok) {
+                    closeModal();
+                    loadTodos();
+                }
+            } catch (error) {
+                console.error('Error adding todo:', error);
+            }
+        }
+
+        async function loadTodos() {
+            try {
+                const response = await fetch(API_URL);
+                const todos = await response.json();
+                renderTodos(todos);
+                updateStats(todos);
+            } catch (error) {
+                console.error('Error loading todos:', error);
+            }
+        }
+
+        async function loadHitCount() {
+            try {
+                const response = await fetch(HIT_COUNT_URL);
+                const data = await response.json();
+                document.getElementById('hitCount').textContent = data.hits;
+            } catch (error) {
+                console.error('Error loading hit count:', error);
+            }
+        }
+
+        function renderTodos(todos) {
+            const todosList = document.getElementById('todosList');
+
+            if (todos.length === 0) {
+                todosList.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">📝</div>
+                        <div class="empty-state-text">No tasks yet. Add one to get started!</div>
+                    </div>
+                `;
+                return;
+            }
+
+            todosList.innerHTML = todos.map(todo => `
+                <div class="todo-item ${todo.completed ? 'completed' : ''}">
+                    <div class="todo-content">
+                        <div class="todo-title">${escapeHtml(todo.title)}</div>
+                        ${todo.description ? `<div class="todo-description">${escapeHtml(todo.description)}</div>` : ''}
+                        <div class="todo-meta">
+                            <span class="priority ${todo.priority}">${todo.priority.toUpperCase()}</span>
+                            <span>Created: ${new Date(todo.created_at).toLocaleDateString()}</span>
+                        </div>
+                    </div>
+                    <div class="todo-actions">
+                        <button class="toggle-btn" onclick="toggleTodo(${todo.id})">
+                            ${todo.completed ? '↺' : '✓'}
+                        </button>
+                        <button class="delete-btn" onclick="deleteTodo(${todo.id})">Delete</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function toggleTodo(id) {
+            try {
+                // Get all todos
+                const response = await fetch(API_URL);
+                const todos = await response.json();
+                
+                // Find the specific todo
+                const todo = todos.find(t => t.id === id);
+                
+                if (!todo) {
+                    console.error('Todo not found');
+                    return;
+                }
+
+                // Update the todo with toggled completion status
+                await fetch(`${API_URL}/${id}`, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        ...todo,
+                        completed: !todo.completed
+                    })
+                });
+
+                loadTodos();
+            } catch (error) {
+                console.error('Error toggling todo:', error);
+            }
+        }
+
+        async function deleteTodo(id) {
+            if (!confirm('Are you sure you want to delete this task?')) {
+                return;
+            }
+
+            try {
+                await fetch(`${API_URL}/${id}`, {
+                    method: 'DELETE'
+                });
+                loadTodos();
+            } catch (error) {
+                console.error('Error deleting todo:', error);
+            }
+        }
+
+        function updateStats(todos) {
+            const total = todos.length;
+            const completed = todos.filter(t => t.completed).length;
+            const pending = total - completed;
+
+            document.getElementById('totalCount').textContent = total;
+            document.getElementById('completedCount').textContent = completed;
+            document.getElementById('pendingCount').textContent = pending;
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Load todos and hit count on page load
+        window.addEventListener('load', () => {
+            loadTodos();
+            loadHitCount();
+        });
+    </script>
+</body>
+</html>
